@@ -519,6 +519,8 @@ pub enum ActionPriority {
     Construct,
     /// Normal frame/event actions, method calls and listener notifications. Run last.
     Default,
+    /// MovieClipLoader `onLoadInit` notifications run after normal frame actions.
+    MovieClipLoaderInit,
 }
 
 /// Action and gotos need to be queued up to execute at the end of the frame.
@@ -690,6 +692,12 @@ pub enum ActionType<'gc> {
         args: Vec<Avm1Value<'gc>>,
     },
 
+    /// A MovieClipLoader `onLoadInit` callback, skipped if its target was removed.
+    MovieClipLoaderInit {
+        broadcaster: Avm1Object<'gc>,
+        target_clip: DisplayObject<'gc>,
+    },
+
     /// A system listener method.
     NotifyListeners {
         listener: AvmString<'gc>,
@@ -703,6 +711,7 @@ impl ActionType<'_> {
         match self {
             ActionType::Initialize { .. } => ActionPriority::Initialize,
             ActionType::Construct { .. } => ActionPriority::Construct,
+            ActionType::MovieClipLoaderInit { .. } => ActionPriority::MovieClipLoaderInit,
             _ => ActionPriority::Default,
         }
     }
@@ -734,6 +743,14 @@ impl fmt::Debug for ActionType<'_> {
                 .field("object", object)
                 .field("name", name)
                 .field("args", args)
+                .finish(),
+            ActionType::MovieClipLoaderInit {
+                broadcaster,
+                target_clip,
+            } => f
+                .debug_struct("ActionType::MovieClipLoaderInit")
+                .field("broadcaster", broadcaster)
+                .field("target_clip", target_clip)
                 .finish(),
             ActionType::NotifyListeners {
                 listener,

@@ -2250,6 +2250,24 @@ impl Player {
                     Avm1::run_stack_frame_for_method(action.clip, object, name, &args, context);
                 }
 
+                ActionType::MovieClipLoaderInit {
+                    broadcaster,
+                    target_clip,
+                } => {
+                    if !target_clip.avm1_removed() {
+                        Avm1::run_stack_frame_for_method(
+                            action.clip,
+                            broadcaster,
+                            istr!(context, "broadcastMessage"),
+                            &[
+                                istr!(context, "onLoadInit").into(),
+                                target_clip.object1_or_undef(),
+                            ],
+                            context,
+                        );
+                    }
+                }
+
                 // Event handler method call (e.g. onEnterFrame).
                 ActionType::NotifyListeners {
                     listener,

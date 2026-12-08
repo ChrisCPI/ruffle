@@ -36,7 +36,7 @@ use crate::events::ClipEvent;
 use crate::limits::ExecutionLimit;
 use crate::player::{Player, PostFrameCallback};
 use crate::streams::{NetStream, NetStreamHandle};
-use crate::string::{AvmString, StringContext};
+use crate::string::AvmString;
 use crate::tag_utils::{SwfMovie, SwfMovieData};
 use crate::vminterface::Instantiator;
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
@@ -435,7 +435,7 @@ impl<'gc> LoadManager<'gc> {
     pub fn movie_clip_on_load(
         &mut self,
         queue: &mut ActionQueue<'gc>,
-        strings: &StringContext<'gc>,
+        root_clip: Option<DisplayObject<'gc>>,
     ) {
         // FIXME: This relies on the iteration order of the slotmap, which
         // is not defined. The container should be replaced with something
@@ -450,7 +450,7 @@ impl<'gc> LoadManager<'gc> {
             self.0
                 .get_mut(*handle)
                 .expect("valid key")
-                .movie_clip_loaded(queue, strings)
+                .movie_clip_loaded(queue, root_clip)
         });
 
         // Cleaning up the loaders that are done.
@@ -1618,6 +1618,17 @@ pub fn load_netstream<'gc>(
 }
 
 impl<'gc> MovieLoader<'gc> {
+    fn avm1_callback_clip(
+        base_clip: DisplayObject<'gc>,
+        root_clip: Option<DisplayObject<'gc>>,
+    ) -> Option<DisplayObject<'gc>> {
+        if base_clip.avm1_removed() {
+            root_clip.filter(|clip| !clip.avm1_removed())
+        } else {
+            Some(base_clip)
+        }
+    }
+
     /// Report a movie loader start event to script code.
     fn movie_loader_start(handle: LoaderHandle, uc: &mut UpdateContext<'gc>) -> Result<(), Error> {
         let (clip, vm_data) = match uc.load_manager.get_loader(handle) {
@@ -1634,9 +1645,11 @@ impl<'gc> MovieLoader<'gc> {
                 broadcaster,
                 base_clip,
             } => {
-                if let Some(broadcaster) = broadcaster {
+                if let Some(broadcaster) = broadcaster
+                    && let Some(active_clip) = Self::avm1_callback_clip(base_clip, uc.stage.root_clip())
+                {
                     Avm1::run_stack_frame_for_method(
-                        base_clip,
+                        active_clip,
                         broadcaster,
                         istr!(uc, "broadcastMessage"),
                         &[istr!(uc, "onLoadStart").into(), clip.object1_or_undef()],
@@ -2049,9 +2062,11 @@ impl<'gc> MovieLoader<'gc> {
                 broadcaster,
                 base_clip,
             } => {
-                if let Some(broadcaster) = broadcaster {
+                if let Some(broadcaster) = broadcaster
+                    && let Some(active_clip) = Self::avm1_callback_clip(base_clip, uc.stage.root_clip())
+                {
                     Avm1::run_stack_frame_for_method(
-                        base_clip,
+                        active_clip,
                         broadcaster,
                         istr!(uc, "broadcastMessage"),
                         &[
@@ -2212,9 +2227,11 @@ impl<'gc> MovieLoader<'gc> {
                 broadcaster,
                 base_clip,
             } => {
-                if let Some(broadcaster) = broadcaster {
+                if let Some(broadcaster) = broadcaster
+                    && let Some(active_clip) = Self::avm1_callback_clip(base_clip, uc.stage.root_clip())
+                {
                     Avm1::run_stack_frame_for_method(
-                        base_clip,
+                        active_clip,
                         broadcaster,
                         istr!(uc, "broadcastMessage"),
                         &[
@@ -2284,11 +2301,13 @@ impl<'gc> MovieLoader<'gc> {
                 broadcaster,
                 base_clip,
             } => {
-                if let Some(broadcaster) = broadcaster {
+                if let Some(broadcaster) = broadcaster
+                    && let Some(active_clip) = Self::avm1_callback_clip(base_clip, uc.stage.root_clip())
+                {
                     let error_message = AvmString::new_ascii_static(uc.gc(), b"LoadNeverCompleted");
 
                     Avm1::run_stack_frame_for_method(
-                        base_clip,
+                        active_clip,
                         broadcaster,
                         istr!(uc, "broadcastMessage"),
                         &[
@@ -2388,7 +2407,7 @@ impl<'gc> MovieLoader<'gc> {
     fn movie_clip_loaded(
         &mut self,
         queue: &mut ActionQueue<'gc>,
-        strings: &StringContext<'gc>,
+        root_clip: Option<DisplayObject<'gc>>,
     ) -> bool {
         match self.loader_status {
             LoaderStatus::Pending => false,
@@ -2400,16 +2419,14 @@ impl<'gc> MovieLoader<'gc> {
                     broadcaster: Some(broadcaster),
                     base_clip,
                 } = self.vm_data
+                    && !self.target_clip.avm1_removed()
+                    && let Some(active_clip) = Self::avm1_callback_clip(base_clip, root_clip)
                 {
                     queue.queue_action(
-                        base_clip,
-                        ActionType::Method {
-                            object: broadcaster,
-                            name: istr!(strings, "broadcastMessage"),
-                            args: vec![
-                                istr!(strings, "onLoadInit").into(),
-                                self.target_clip.object1_or_undef(),
-                            ],
+                        active_clip,
+                        ActionType::MovieClipLoaderInit {
+                            broadcaster,
+                            target_clip: self.target_clip,
                         },
                         false,
                     );
